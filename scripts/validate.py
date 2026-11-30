@@ -20,6 +20,11 @@ class PortfolioParser(HTMLParser):
         self.images_without_alt = 0
         self.fragment_targets: list[str] = []
         self.control_targets: list[str] = []
+        self._in_head = False
+        self._in_title = False
+        self.title_parts: list[str] = []
+        self.meta_description: str | None = None
+        self.canonical_href: str | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = dict(attrs)
@@ -28,22 +33,47 @@ class PortfolioParser(HTMLParser):
         for relation in ("aria-controls", "aria-labelledby", "aria-describedby"):
             if targets := values.get(relation):
                 self.control_targets.extend(targets.split())
+        if tag == "head":
+            self._in_head = True
+        if self._in_head and tag == "title" and not self.title_parts:
+            self._in_title = True
+        if self._in_head and tag == "meta" and (values.get("name") or "").lower() == "description":
+            self.meta_description = values.get("content")
         if tag == "img":
             if "alt" not in values:
                 self.images_without_alt += 1
             if src := values.get("src"):
                 self._record_asset(src)
+        if tag == "source" and (srcset := values.get("srcset")):
+            for candidate in srcset.split(","):
+                url = candidate.strip().split()[0] if candidate.strip() else ""
+                if url:
+                    self._record_asset(url)
         if tag == "link" and (href := values.get("href")):
+            rel_tokens = {(token or "").lower() for token in (values.get("rel") or "").split()}
+            if self._in_head and "canonical" in rel_tokens:
+                self.canonical_href = href
             self._record_asset(href)
         if tag == "script" and (src := values.get("src")):
             self._record_asset(src)
-        if tag == "a" and (href := values.get("href")):
+        if tag in {"a", "use"} and (href := values.get("href")):
             if href.startswith("#") and len(href) > 1:
                 self.fragment_targets.append(href[1:])
-            if href.startswith(("http://", "https://")):
-                self.external_links.append((href, values.get("rel")))
-            elif not href.startswith(("#", "mailto:", "data:")):
-                self._record_asset(href)
+            if tag == "a":
+                if href.startswith(("http://", "https://")):
+                    self.external_links.append((href, values.get("rel")))
+                elif not href.startswith(("#", "mailto:", "data:")):
+                    self._record_asset(href)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "head":
+            self._in_head = False
+        if tag == "title":
+            self._in_title = False
+
+    def handle_data(self, data: str) -> None:
+        if self._in_title:
+            self.title_parts.append(data)
 
     def _record_asset(self, value: str) -> None:
         parsed = urlparse(value)
@@ -82,6 +112,17 @@ def main() -> int:
     missing_sections = required_sections.difference(parser.ids)
     if missing_sections:
         errors.append("missing sections: " + ", ".join(sorted(missing_sections)))
+
+    title_text = "".join(parser.title_parts).strip()
+    if not title_text:
+        errors.append("missing or empty <title>")
+
+    if not (parser.meta_description and parser.meta_description.strip()):
+        errors.append("missing or empty <meta name=\"description\">")
+
+    canonical = (parser.canonical_href or "").strip()
+    if not canonical or not canonical.startswith(("http://", "https://")):
+        errors.append("missing or invalid <link rel=\"canonical\">")
 
     if errors:
         print("Portfolio validation failed:")

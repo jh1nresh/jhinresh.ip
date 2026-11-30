@@ -33,7 +33,37 @@
   });
   $('.theme-toggle').hidden = false;
 
-  window.JhinreshBookshelf?.mount($('#personal-bookshelf'), data.books);
+  const bookshelfHost = $('#personal-bookshelf');
+  if (bookshelfHost) {
+    let bookshelfStarted = false;
+    const mountBookshelf = () => {
+      if (bookshelfStarted) return;
+      bookshelfStarted = true;
+      if (window.JhinreshBookshelf) {
+        window.JhinreshBookshelf.mount(bookshelfHost, data.books);
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = bookshelfHost.dataset.bookshelfSrc || './assets/bookshelf/bookshelf.js';
+      script.async = true;
+      script.onload = () => {
+        window.JhinreshBookshelf?.mount(bookshelfHost, data.books);
+      };
+      document.head.append(script);
+    };
+
+    if ('IntersectionObserver' in window) {
+      const bookshelfObserver = new IntersectionObserver((entries) => {
+        if (entries.some(entry => entry.isIntersecting)) {
+          bookshelfObserver.disconnect();
+          mountBookshelf();
+        }
+      }, { rootMargin: '400px' });
+      bookshelfObserver.observe(bookshelfHost);
+    } else {
+      mountBookshelf();
+    }
+  }
   const greeting = $('#about-greeting');
   const updateGreeting = () => {
     const hour = new Date().getHours();
@@ -70,17 +100,26 @@
     const domain = document.createElement('span');
     domain.className = 'project-preview-domain'; domain.textContent = new URL(project.href).hostname; bar.append(domain);
     const image = document.createElement('img');
-    image.src = project.preview; image.alt = ''; image.decoding = 'async';
+    image.dataset.previewSrc = project.preview; image.alt = ''; image.loading = 'lazy'; image.decoding = 'async';
+    if (project.previewFallback) {
+      image.addEventListener('error', () => { image.src = project.previewFallback; }, { once: true });
+    }
     const caption = document.createElement('span');
     caption.className = 'project-preview-caption'; caption.textContent = project.caption;
     card.append(bar, image, caption); document.body.append(card);
     link.setAttribute('aria-describedby', card.id);
     let timer, hovered = false, overCard = false, suppressed = false;
+    const ensurePreviewLoaded = () => {
+      if (image.dataset.previewSrc && !image.getAttribute('src')) {
+        image.src = image.dataset.previewSrc;
+      }
+    };
     const interested = () => hovered || overCard || row.contains(document.activeElement);
     const hide = () => { clearTimeout(timer); if (activePreview?.card === card) dismissPreview(); };
     const show = () => {
       clearTimeout(timer);
       if (suppressed || !interested() || !row.getClientRects().length) return;
+      ensurePreviewLoaded();
       dismissPreview(); card.hidden = false; activePreview = {card};
       const rect = row.getBoundingClientRect();
       const width = card.offsetWidth, height = card.offsetHeight;
@@ -96,11 +135,13 @@
     };
     row.addEventListener('pointerenter', event => {
       if (event.pointerType === 'touch' || !finePointer.matches) return;
+      ensurePreviewLoaded();
       hovered = true; clearTimeout(timer); timer = setTimeout(show, 160);
     });
     row.addEventListener('pointerleave', () => { hovered = false; loseInterest(); });
     row.addEventListener('focusin', event => {
       if (!row.contains(event.relatedTarget)) suppressed = false;
+      ensurePreviewLoaded();
       clearTimeout(timer); timer = setTimeout(show, 160);
     });
     row.addEventListener('focusout', event => {
@@ -126,6 +167,10 @@
   });
 
   const searchDialog = $('#search-dialog');
+  if (searchDialog) {
+    searchDialog.setAttribute('role', 'dialog');
+    searchDialog.setAttribute('aria-modal', 'true');
+  }
   const destinations = [
     ...data.projects.map(p => ({ name: p.name, detail: p.description, href: p.href })),
     ...data.books.map(b => ({ name: b.title, detail: 'Bookshelf · ' + b.author, href: '#bookshelf' })),
@@ -151,7 +196,13 @@
     });
     if (!found.length) { const note = document.createElement('p'); note.className = 'fine-print'; note.textContent = 'No results. Try Savvy, Bookshelf, or GitHub.'; result.append(note); }
   }
-  function openSearch() { renderSearch(); if (!searchDialog.open) searchDialog.showModal(); $('#search-input').focus(); }
+  function openSearch() {
+    if (!searchDialog.open) {
+      renderSearch();
+      searchDialog.showModal();
+    }
+    $('#search-input').focus();
+  }
   $$('[data-search]').forEach(button => button.addEventListener('click', openSearch));
   $('#search-input').addEventListener('input', renderSearch);
   document.addEventListener('keydown', (event) => {
@@ -167,31 +218,69 @@
     });
   }
 
-  const days = data.github.contributionsCollection.contributionCalendar.weeks.flatMap(w => w.contributionDays);
+  const calendar = data.github.contributionsCollection.contributionCalendar;
+  const days = calendar.weeks.flatMap(w => w.contributionDays);
   function describe(day) { return `${day.date} · ${day.contributionCount} contributions`; }
   const heatmap = $('#contribution-grid');
-  // Leave the earlier weekdays in the first partial week empty.
-  const leadingDays = new Date(days[0].date).getUTCDay();
-  for (let day = 0; day < leadingDays; day++) {
-    heatmap.append(document.createElement('span'));
-  }
-  days.forEach((day, index) => {
-    const cell = document.createElement('button'); cell.type = 'button';
-    const value = day.contributionCount;
-    cell.dataset.level = value === 0 ? '0' : value < 40 ? '1' : value < 80 ? '2' : value < 140 ? '3' : '4';
-    cell.title = describe(day); cell.setAttribute('aria-label', describe(day)); cell.tabIndex = index === days.length - 1 ? 0 : -1;
-    const select = () => { $('#contribution-detail').textContent = describe(day) + ` · Snapshot ${data.snapshotDate}`; };
-    cell.addEventListener('click', select); cell.addEventListener('focus', select);
-    cell.addEventListener('keydown', event => {
-      let target = index;
-      if (event.key === 'ArrowRight') target += 7; else if (event.key === 'ArrowLeft') target -= 7;
-      else if (event.key === 'ArrowDown') target++; else if (event.key === 'ArrowUp') target--;
-      else if (event.key === 'Home') target = 0; else if (event.key === 'End') target = days.length - 1; else return;
-      event.preventDefault(); target = Math.max(0, Math.min(days.length - 1, target));
-      const next = heatmap.children[target + leadingDays]; cell.tabIndex = -1; next.tabIndex = 0; next.focus();
+  if (heatmap && days.length) {
+    const totalContributions = calendar.totalContributions ?? days.reduce((sum, d) => sum + d.contributionCount, 0);
+    heatmap.tabIndex = 0;
+    heatmap.setAttribute('role', 'group');
+    heatmap.setAttribute('aria-label', `GitHub contribution calendar: ${totalContributions.toLocaleString('en-US')} contributions from ${days[0].date} to ${days[days.length - 1].date}. Use arrow keys to inspect individual days.`);
+    // Leave the earlier weekdays in the first partial week empty.
+    const leadingDays = new Date(days[0].date).getUTCDay();
+    for (let day = 0; day < leadingDays; day++) {
+      const spacer = document.createElement('span');
+      spacer.className = 'contribution-spacer';
+      spacer.setAttribute('aria-hidden', 'true');
+      heatmap.append(spacer);
+    }
+    const cells = days.map((day, index) => {
+      const cell = document.createElement('span');
+      const value = day.contributionCount;
+      cell.className = 'contribution-cell';
+      cell.dataset.level = value === 0 ? '0' : value < 40 ? '1' : value < 80 ? '2' : value < 140 ? '3' : '4';
+      cell.dataset.index = String(index);
+      cell.title = describe(day);
+      cell.setAttribute('aria-hidden', 'true');
+      heatmap.append(cell);
+      return cell;
     });
-    heatmap.append(cell);
-  });
+    let activeIndex = days.length - 1;
+    const selectDay = (index, highlight = true) => {
+      activeIndex = Math.max(0, Math.min(days.length - 1, index));
+      cells.forEach((cell, i) => cell.classList.toggle('is-active', highlight && i === activeIndex));
+      const detail = $('#contribution-detail');
+      if (detail) detail.textContent = describe(days[activeIndex]) + ` · Snapshot ${data.snapshotDate}`;
+    };
+    heatmap.addEventListener('pointermove', event => {
+      const cell = event.target instanceof Element ? event.target.closest('.contribution-cell') : null;
+      if (cell && Number(cell.dataset.index) !== activeIndex) selectDay(Number(cell.dataset.index), false);
+    });
+    heatmap.addEventListener('click', event => {
+      const cell = event.target instanceof Element ? event.target.closest('.contribution-cell') : null;
+      if (cell) selectDay(Number(cell.dataset.index), true);
+    });
+    const revealActiveDay = () => cells[activeIndex].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    heatmap.addEventListener('focus', () => {
+      selectDay(activeIndex, true);
+      if (heatmap.matches(':focus-visible')) revealActiveDay();
+    });
+    heatmap.addEventListener('blur', () => cells.forEach(cell => cell.classList.remove('is-active')));
+    heatmap.addEventListener('keydown', event => {
+      let target = activeIndex;
+      if (event.key === 'ArrowRight') target += 7;
+      else if (event.key === 'ArrowLeft') target -= 7;
+      else if (event.key === 'ArrowDown') target++;
+      else if (event.key === 'ArrowUp') target--;
+      else if (event.key === 'Home') target = 0;
+      else if (event.key === 'End') target = days.length - 1;
+      else return;
+      event.preventDefault();
+      selectDay(target, true);
+      revealActiveDay();
+    });
+  }
   // Native links still work without IntersectionObserver or JavaScript.
   const navigationLinks = $$('.site-header .nav-tab');
   if ('IntersectionObserver' in window) {
