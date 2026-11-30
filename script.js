@@ -168,7 +168,6 @@
     searchDialog.setAttribute('role', 'dialog');
     searchDialog.setAttribute('aria-modal', 'true');
   }
-  let lastFocusedBeforeSearch = null;
   const destinations = [
     ...data.projects.map(p => ({ name: p.name, detail: p.description, href: p.href })),
     ...data.books.map(b => ({ name: b.title, detail: 'Bookshelf · ' + b.author, href: '#bookshelf' })),
@@ -196,18 +195,11 @@
   }
   function openSearch() {
     if (!searchDialog.open) {
-      lastFocusedBeforeSearch = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       renderSearch();
       searchDialog.showModal();
     }
     $('#search-input').focus();
   }
-  searchDialog?.addEventListener('close', () => {
-    if (lastFocusedBeforeSearch && lastFocusedBeforeSearch.isConnected) {
-      lastFocusedBeforeSearch.focus();
-    }
-    lastFocusedBeforeSearch = null;
-  });
   $$('[data-search]').forEach(button => button.addEventListener('click', openSearch));
   $('#search-input').addEventListener('input', renderSearch);
   document.addEventListener('keydown', (event) => {
@@ -258,15 +250,19 @@
       const detail = $('#contribution-detail');
       if (detail) detail.textContent = describe(days[activeIndex]) + ` · Snapshot ${data.snapshotDate}`;
     };
-    heatmap.addEventListener('pointerover', event => {
+    heatmap.addEventListener('pointermove', event => {
       const cell = event.target instanceof Element ? event.target.closest('.contribution-cell') : null;
-      if (cell) selectDay(Number(cell.dataset.index), false);
+      if (cell && Number(cell.dataset.index) !== activeIndex) selectDay(Number(cell.dataset.index), false);
     });
     heatmap.addEventListener('click', event => {
       const cell = event.target instanceof Element ? event.target.closest('.contribution-cell') : null;
       if (cell) selectDay(Number(cell.dataset.index), true);
     });
-    heatmap.addEventListener('focus', () => selectDay(activeIndex, true));
+    const revealActiveDay = () => cells[activeIndex].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    heatmap.addEventListener('focus', () => {
+      selectDay(activeIndex, true);
+      if (heatmap.matches(':focus-visible')) revealActiveDay();
+    });
     heatmap.addEventListener('blur', () => cells.forEach(cell => cell.classList.remove('is-active')));
     heatmap.addEventListener('keydown', event => {
       let target = activeIndex;
@@ -279,6 +275,7 @@
       else return;
       event.preventDefault();
       selectDay(target, true);
+      revealActiveDay();
     });
   }
   // Native links still work without IntersectionObserver or JavaScript.
