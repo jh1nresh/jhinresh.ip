@@ -101,6 +101,9 @@
     domain.className = 'project-preview-domain'; domain.textContent = new URL(project.href).hostname; bar.append(domain);
     const image = document.createElement('img');
     image.dataset.previewSrc = project.preview; image.alt = ''; image.loading = 'lazy'; image.decoding = 'async';
+    if (project.previewFallback) {
+      image.addEventListener('error', () => { image.src = project.previewFallback; }, { once: true });
+    }
     const caption = document.createElement('span');
     caption.className = 'project-preview-caption'; caption.textContent = project.caption;
     card.append(bar, image, caption); document.body.append(card);

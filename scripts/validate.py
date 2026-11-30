@@ -20,6 +20,7 @@ class PortfolioParser(HTMLParser):
         self.images_without_alt = 0
         self.fragment_targets: list[str] = []
         self.control_targets: list[str] = []
+        self._in_head = False
         self._in_title = False
         self.title_parts: list[str] = []
         self.meta_description: str | None = None
@@ -32,9 +33,11 @@ class PortfolioParser(HTMLParser):
         for relation in ("aria-controls", "aria-labelledby", "aria-describedby"):
             if targets := values.get(relation):
                 self.control_targets.extend(targets.split())
-        if tag == "title" and not self.title_parts:
+        if tag == "head":
+            self._in_head = True
+        if self._in_head and tag == "title" and not self.title_parts:
             self._in_title = True
-        if tag == "meta" and (values.get("name") or "").lower() == "description":
+        if self._in_head and tag == "meta" and (values.get("name") or "").lower() == "description":
             self.meta_description = values.get("content")
         if tag == "img":
             if "alt" not in values:
@@ -48,7 +51,7 @@ class PortfolioParser(HTMLParser):
                     self._record_asset(url)
         if tag == "link" and (href := values.get("href")):
             rel_tokens = {(token or "").lower() for token in (values.get("rel") or "").split()}
-            if "canonical" in rel_tokens:
+            if self._in_head and "canonical" in rel_tokens:
                 self.canonical_href = href
             self._record_asset(href)
         if tag == "script" and (src := values.get("src")):
@@ -63,6 +66,8 @@ class PortfolioParser(HTMLParser):
                     self._record_asset(href)
 
     def handle_endtag(self, tag: str) -> None:
+        if tag == "head":
+            self._in_head = False
         if tag == "title":
             self._in_title = False
 

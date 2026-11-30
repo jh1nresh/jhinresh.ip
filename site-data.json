@@ -12,8 +12,9 @@
       "statusHref": "https://testflight.apple.com/join/aSVm9hRJ",
       "mark": "s.",
       "class": "savvy",
-      "preview": "./assets/projects/previews/savvy-20261116.png",
-      "caption": "Savvy website screenshot · Nov 16, 2026"
+      "preview": "./assets/projects/previews/savvy-20261116.webp",
+      "caption": "Savvy website screenshot · Nov 16, 2026",
+      "previewFallback": "./assets/projects/previews/savvy-20261116.png"
     },
     {
       "id": "output",
@@ -34,8 +35,9 @@
       "status": "Workflow preview · Device settings and RIP compatibility pending.",
       "mark": "E",
       "class": "eznest",
-      "preview": "./assets/projects/previews/eznest-20261116.png",
-      "caption": "EZNest website screenshot · Nov 16, 2026"
+      "preview": "./assets/projects/previews/eznest-20261116.webp",
+      "caption": "EZNest website screenshot · Nov 16, 2026",
+      "previewFallback": "./assets/projects/previews/eznest-20261116.png"
     }
   ],
   "books": [
@@ -44,7 +46,7 @@
       "title": "The Essays of Warren Buffett",
       "author": "Warren E. Buffett · Lawrence A. Cunningham",
       "cover": {
-        "src": "./assets/books/buffett-english-cover.jpg",
+        "src": "./assets/books/buffett-english-cover.webp",
         "width": 500,
         "height": 769,
         "alt": "The Essays of Warren Buffett, eighth edition, English cover"
