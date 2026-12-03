@@ -21,7 +21,7 @@ ATTRIBUTION = {
 def main() -> None:
     if OUT.exists():
         raise SystemExit('_site already exists; use a fresh checkout for packaging.')
-    pending = {'index.html', 'styles.css', 'script.js', 'site-data.json'} | ATTRIBUTION
+    pending = {'index.html', 'styles.css', 'script.js', 'site-data.json', 'ads.txt'} | ATTRIBUTION
     files: set[str] = set()
     while pending:
         name = pending.pop().removeprefix('./')
