@@ -9,6 +9,8 @@ from urllib.parse import urlparse
 import sys
 
 ROOT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).resolve().parents[1]
+ADSENSE_SRC = "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2997245545539223"
+ADS_TXT_LINE = "google.com, pub-2997245545539223, DIRECT, f08c47fec0942fa0"
 
 
 class PortfolioParser(HTMLParser):
@@ -25,6 +27,7 @@ class PortfolioParser(HTMLParser):
         self.title_parts: list[str] = []
         self.meta_description: str | None = None
         self.canonical_href: str | None = None
+        self.has_adsense_script = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = dict(attrs)
@@ -55,6 +58,13 @@ class PortfolioParser(HTMLParser):
                 self.canonical_href = href
             self._record_asset(href)
         if tag == "script" and (src := values.get("src")):
+            if (
+                self._in_head
+                and src == ADSENSE_SRC
+                and "async" in values
+                and (values.get("crossorigin") or "").lower() == "anonymous"
+            ):
+                self.has_adsense_script = True
             self._record_asset(src)
         if tag in {"a", "use"} and (href := values.get("href")):
             if href.startswith("#") and len(href) > 1:
@@ -123,6 +133,17 @@ def main() -> int:
     canonical = (parser.canonical_href or "").strip()
     if not canonical or not canonical.startswith(("http://", "https://")):
         errors.append("missing or invalid <link rel=\"canonical\">")
+
+    if not parser.has_adsense_script:
+        errors.append("missing Google AdSense async script tag in <head>")
+
+    ads_txt_path = ROOT / "ads.txt"
+    if not ads_txt_path.is_file():
+        errors.append("missing ads.txt")
+    else:
+        ads_lines = [line.strip() for line in ads_txt_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        if ADS_TXT_LINE not in ads_lines:
+            errors.append("ads.txt missing expected Google AdSense publisher entry")
 
     if errors:
         print("Portfolio validation failed:")
